@@ -1,0 +1,5 @@
+# Production dependencies (pinned). boto3 is already bundled in the AWS Lambda runtime;
+# it is listed here for local execution and Vercel. pymongo is only imported when
+# STORAGE_BACKEND=mongodb (lazy import in infrastructure/factory.py).
+boto3==1.44.20
+pymongo==4.20.2

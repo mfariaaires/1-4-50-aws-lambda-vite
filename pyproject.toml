@@ -1,0 +1,60 @@
+[project]
+name = "todo-serverless"
+version = "1.0.0"
+description = "Todo List serverless: AWS Lambda + DynamoDB (and MongoDB adapter for Vercel)"
+requires-python = ">=3.12"
+
+# -----------------------------------------------------------------------------
+# pytest
+# -----------------------------------------------------------------------------
+[tool.pytest.ini_options]
+# "lambda" is a reserved word in Python, so its contents are imported as top-level
+# packages (domain, application, ...), exactly as they are inside the Lambda zip.
+pythonpath = ["lambda", "."]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+# -----------------------------------------------------------------------------
+# coverage
+# -----------------------------------------------------------------------------
+[tool.coverage.run]
+source = ["lambda"]
+branch = true
+omit = ["*/__init__.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@abstractmethod",
+]
+
+# -----------------------------------------------------------------------------
+# ruff
+# -----------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["lambda", "scripts", "tests", "api"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RET", "PL", "RUF"]
+ignore = [
+    "PLR0911", # many return statements are natural in the HTTP router
+    "PLR2004", # magic values are fine in tests and HTTP status codes
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR0913", "PLC0415"]
+"scripts/**" = ["PLC0415"]
+# Storage drivers are imported lazily on purpose (smaller cold start per backend).
+"lambda/infrastructure/**" = ["PLC0415"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["domain", "application", "infrastructure", "interfaces", "handler", "tests"]
+
+[tool.ruff.format]
+quote-style = "double"
+line-ending = "lf"

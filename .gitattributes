@@ -1,0 +1,5 @@
+# Normalize line endings so Linux containers and CI see the same files as Windows.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
