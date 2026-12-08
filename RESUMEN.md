@@ -60,5 +60,37 @@ Rama: `feature/phase-1-backend`.
 - Errores: título vacío / >200 / `completed:"true"` / `PUT {}` → 422; JSON malformado → 400 `INVALID_JSON`; UUID inválido → 400 `INVALID_ID`; `status=done` → 400 `INVALID_QUERY`; id inexistente → 404 `NOT_FOUND`; `/nope` → 404 `ROUTE_NOT_FOUND`; `PATCH /tasks` → 405 con `Allow: GET, OPTIONS, POST`; `OPTIONS` → 204.
 - Persistencia: tras `docker compose restart dynamodb-local` y tras `docker compose down` + `up` (volumen conservado), las 2 tareas siguen presentes y el init informa `La tabla 'todo-tasks' ya existe`. Durante los ~4 s de arranque de la JVM de DynamoDB Local la API responde `500 INTERNAL_ERROR` controlado y se recupera sola.
 
-## 5. Próximo paso
-Fase 2 — Terraform (`terraform/`) y adaptador Vercel (`api/index.py`, `vercel.json`), pendiente de confirmación.
+## 5. Fase 2 — Infraestructura Terraform y adaptador Vercel (completada)
+Rama: `feature/phase-2-infra-vercel` (creada desde `feature/phase-1-backend`).
+
+### Archivos creados / modificados
+- **`terraform/`:** `versions.tf`, `providers.tf`, `variables.tf` (con validaciones), `dynamodb.tf`, `iam.tf`, `lambda.tf`, `apigateway.tf`, `outputs.tf` (`api_url`, `dynamodb_table_name`, `lambda_function_name`), `terraform.tfvars.example` y `.terraform.lock.hcl`.
+- **Vercel:** `api/index.py` (clase `handler` sobre `BaseHTTPRequestHandler`, solo librería estándar), `vercel.json` y `.python-version` (`3.12`).
+- **Tests:** `tests/integration/test_vercel_api.py` (21 casos con mongomock).
+- **Configuración:** en `pyproject.toml`, `api` se añade a la fuente de cobertura y se permite `PLR0917` en tests parametrizados.
+
+### Ajustes técnicos respecto al plan inicial
+1. **Ruta `$default` en API Gateway** además de las 6 rutas explícitas (`GET /health` + CRUD). Sin ella, API Gateway respondería a rutas o métodos desconocidos con su propio `{"message":"Not Found"}`. Con ella, la Lambda devuelve el mismo sobre de error JSON (404/405 con `Allow`) que en local y en Vercel.
+2. **CORS en AWS:** con `cors_configuration`, API Gateway responde los preflight y sus headers sustituyen a los de la Lambda. El origen se define una sola vez (`var.cors_allow_origin`) y alimenta tanto la API como la variable `CORS_ALLOW_ORIGIN` de la Lambda.
+3. **Lambda en `arm64` (Graviton)**: el código es Python puro y en arm64 el precio por GB-s es menor. Memoria 256 MB, timeout 10 s. Log group explícito con retención de 14 días, para que no crezca indefinidamente.
+4. **Throttling del stage `$default`** (20 rps / ráfaga de 50) como protección básica de coste ante abuso.
+5. **Proveedores:** `aws ~> 6.0` (bloqueado en 6.75.0) y `archive ~> 2.7` (2.8.1). El lockfile incluye hashes para linux/windows/darwin (amd64 y arm64), así `terraform init` es reproducible en CI y en cualquier equipo.
+6. **ZIP de Lambda:** solo código propio. Pesa 13 KB y no incluye `boto3` (ya viene en el runtime) ni `pymongo` (nunca se importa con `dynamodb`).
+7. **Vercel:** `framework: null`, instalación y build con `--prefix frontend`, salida en `frontend/dist`, y `includeFiles: "lambda/**"` + `excludeFiles` de cachés en la función. Hay dos rewrites: `/api/(.*)` → `/api/index.py` y un fallback SPA `/((?!api/).*)` → `/index.html` (Vercel sirve antes los archivos estáticos que existen).
+8. **`api/index.py` normaliza el prefijo:** `/api/x` → `/x`, `/api` → `/`, y las rutas sin prefijo se dejan igual. Así funciona tanto si Vercel entrega la ruta original como si ya llega sin prefijo.
+9. **`.python-version` = `3.12`** para fijar el runtime de Vercel al mismo que el de AWS Lambda.
+
+### Riesgos a comprobar en el despliegue real (Fase 6)
+- Que el runtime Python de Vercel entregue a la función la ruta original (`/api/tasks/...`) tras el rewrite. Es el comportamiento documentado, pero solo se puede confirmar desplegando.
+- Que la presencia de `pyproject.toml` en la raíz no cambie la forma en que Vercel instala dependencias (debe usar `requirements.txt`).
+
+### Evidencias de verificación (reales)
+- **Terraform** (contenedor `hashicorp/terraform:1.7.5`): `terraform fmt -check -recursive` → OK. `terraform init -backend=false` → `Terraform has been successfully initialized!`. `terraform validate` → `Success! The configuration is valid.`
+- **Exclusiones del ZIP:** copié `lambda/` al scratchpad y añadí `__pycache__/*.pyc`, `stray.pyc`, `debug.log`, `notes.tmp` y `handler.py~`. Generé el ZIP con el mismo bloque `archive_file` → 13 archivos `.py`, 13 177 bytes, `BASURA EN ZIP: ninguna`.
+- **IAM:** la política inline contiene exactamente `PutItem`, `GetItem`, `UpdateItem`, `DeleteItem` y `Scan` sobre `aws_dynamodb_table.todo_tasks.arn`, sin comodines.
+- **Python 3.12.16:** `ruff check .` → `All checks passed!`. `ruff format --check .` → `29 files already formatted`. `pytest --cov` → **129 passed**. Cobertura global **99 %** (483 sentencias, 3 sin cubrir), dominio + aplicación **100 %**, y los umbrales de 80 % y 70 % se cumplen.
+- **`api/index.py` aislado** (Python 3.12 sin dependencias instaladas, `python -I`, cwd `/tmp`): `GET /api/health` → 200 `mongodb`, `OPTIONS` → 204, `/api/nope` → 404 `ROUTE_NOT_FOUND`, `GET /api/tasks` sin `MONGODB_URI` → 500 `INTERNAL_ERROR` controlado. Ni `pymongo` ni `boto3` se importan. Así se confirma que el adaptador solo usa la librería estándar y delega toda la lógica en `get_router()`.
+- **Escaneo de secretos** en `terraform/`, `api/`, `vercel.json` y `.env.example` (contraseñas, tokens, claves `AKIA…` y URIs de MongoDB con credenciales) → `Sin coincidencias de secretos.`
+
+## 6. Próximo paso
+Fase 3: frontend editorial (Vite + React + TypeScript + Tailwind), pendiente de confirmación.
