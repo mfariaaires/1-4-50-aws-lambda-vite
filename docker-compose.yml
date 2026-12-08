@@ -1,0 +1,76 @@
+# Entorno local: DynamoDB Local persistente + API local (emulador de API Gateway v2).
+#
+#   docker compose up -d                     -> DynamoDB Local (:8001) + API (:8000)
+#   docker compose --profile tools run --rm dev   -> ruff + pytest en Python 3.12
+#
+# La tabla todo-tasks la crea scripts/init_dynamodb.py (único mecanismo de init),
+# que el servicio "api" ejecuta antes de arrancar el servidor.
+
+name: todo-serverless
+
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:2.6.1
+    container_name: todo-dynamodb-local
+    # El volumen con nombre se monta como root; se ejecuta como root para poder escribir.
+    user: root
+    working_dir: /home/dynamodblocal
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
+    ports:
+      - "8001:8000"
+    volumes:
+      - dynamodb-data:/home/dynamodblocal/data
+    restart: unless-stopped
+
+  api:
+    image: python:3.12-slim
+    container_name: todo-local-api
+    working_dir: /app
+    depends_on:
+      - dynamodb-local
+    environment:
+      STORAGE_BACKEND: dynamodb
+      TABLE_NAME: todo-tasks
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      DYNAMODB_ENDPOINT_URL: http://dynamodb-local:8000
+      CORS_ALLOW_ORIGIN: "*"
+      LOCAL_API_HOST: 0.0.0.0
+      LOCAL_API_PORT: "8000"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_ROOT_USER_ACTION: ignore
+    command: >
+      sh -c "pip install -q -r requirements.txt &&
+             python scripts/init_dynamodb.py &&
+             python scripts/local_api_server.py"
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app
+      - pip-cache:/root/.cache/pip
+    restart: unless-stopped
+
+  # Herramientas de calidad en Python 3.12 (runtime objetivo), independientes del Python del host.
+  dev:
+    image: python:3.12-slim
+    profiles: ["tools"]
+    working_dir: /app
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_ROOT_USER_ACTION: ignore
+    command: >
+      sh -c "pip install -q -r requirements-dev.txt &&
+             ruff check . &&
+             ruff format --check . &&
+             pytest --cov --cov-report=term-missing"
+    volumes:
+      - .:/app
+      - pip-cache:/root/.cache/pip
+
+volumes:
+  dynamodb-data:
+  pip-cache:
