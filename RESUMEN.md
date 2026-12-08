@@ -135,5 +135,51 @@ React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5 (`@tailwindcss/vite`) · TypeSc
 - **Limitación:** la extensión Claude in Chrome no estaba conectada, así que no se pudo hacer una prueba visual interactiva en el navegador (clics, teclado). La interacción quedará cubierta por los tests de `vitest` + Testing Library + `user-event` de la Fase 4.
 - **Escaneo de secretos** en `frontend/` (sin `node_modules`, `dist` ni el lockfile) → `Sin coincidencias de secretos.` `frontend/.env` está ignorado (`.gitignore:2:.env`).
 
-## 7. Próximo paso
-Fase 4: tests del frontend (`vitest` + Testing Library), pipelines de CI y cobertura. Pendiente de confirmación.
+## 7. Fase 4 — Tests del frontend, cobertura y pipelines de CI (completada)
+Rama: `feature/phase-4-tests-ci` (creada desde `feature/phase-3-frontend`).
+
+### Archivos creados / modificados
+- **Frontend:** `vitest.config.ts` (entorno jsdom, cobertura v8 con umbrales del 80 % en líneas, sentencias y funciones y del 75 % en ramas), `src/__tests__/setup.ts`, `src/__tests__/taskApi.test.ts` (22 tests) y `src/__tests__/App.test.tsx` (13 tests). En `package.json` se añaden los scripts `test` (`vitest run --coverage`) y `test:watch`; en `tsconfig.json` se incluye `vitest.config.ts`.
+- **Backend:** `tests/unit/test_architecture.py` (regla de dependencias comprobada con AST). Se estabiliza `test_vercel_api.py`, se sustituyen los canarios de los tests y se añade `precision = 2` a la cobertura.
+- **CI:** `.gitlab-ci.yml` y `.github/workflows/ci.yml` (espejo, con 4 jobs cada uno). En `.gitignore` se añaden `.cache/` y `pytest-report.xml`.
+- **Componente:** `TaskFilters.tsx` (corrección de accesibilidad, ver más abajo).
+
+### Dependencias de test (versiones exactas)
+vitest 5.1.2 · @vitest/coverage-v8 5.1.2 · @testing-library/react 16.3.3 · @testing-library/user-event 14.6.14 · @testing-library/jest-dom 8.0.0 · @testing-library/dom 10.4.2 · jsdom 29.1.1.
+
+### Ajustes técnicos y hallazgos
+1. **jsdom 29.1.1 en lugar de 31.0.1:** jsdom 30+ exige Node `^24.15`, mientras que el entorno local tiene Node 24.10.0 (avisos `EBADENGINE`). La versión 29.1.1 es la más reciente compatible con Node `>=24.0`, así que funciona tanto en local como en la CI.
+2. **Bug de accesibilidad encontrado por los tests:** el nombre accesible de los botones de filtro era `Todas3`, porque no había espacio entre la etiqueta y el contador `<span>`, y un lector de pantalla lo leería mal. Se corrige con un espacio real (`Todas 3`) y se ajusta el margen visual (`ml-0.5`).
+3. **Test intermitente detectado (backend, Fase 2):** `test_query_params_filter_and_search` fallaba en ~3 de cada 8 ejecuciones. Las tres tareas se creaban en el mismo milisegundo y el desempate por `id` (UUID aleatorio) cambiaba el orden. El comportamiento de la API es el especificado; el error estaba en el test, que asumía el orden de creación. Ahora ese test compara de forma independiente del orden, porque la ordenación ya se prueba de forma determinista con un reloj fijo en `test_task_service.py`. Verificación: los tests de integración pasan en 20 de 20 ejecuciones seguidas.
+4. **Canarios de fuga sin apariencia de credencial:** dos tests usaban URIs ficticias del tipo `mongodb://user:...@host` para comprobar que los errores no filtran datos internos. No son secretos, pero podrían disparar falsos positivos en escáneres como GitHub push protection o GitLab Secret Detection. Se sustituyen por el marcador neutro `LEAK-CANARY-7F3A`.
+5. **Arquitectura comprobada con AST:** `domain/` no importa `application`, `infrastructure`, `interfaces`, `handler` ni drivers (`boto3`, `botocore`, `pymongo`, `bson`, `mongomock`, `moto`). `application/` solo depende de `domain`. Un test de control verifica que el detector sí encuentra una violación, para que la comprobación no pueda «pasar» en vacío.
+6. **Doble de la API en los tests de UI:** un `TaskApi` en memoria con `vi.fn` que imita el contrato real. Las promesas se controlan con `deferred()`, lo que permite comprobar los estados intermedios (skeleton, «Añadiendo…», «Guardando…», controles deshabilitados) antes de resolverlas.
+7. **CI:**
+   - **GitLab:** jobs `python-lint` y `terraform` en `lint`, `python-tests` en `test` y `frontend` en `build` (con `needs: []` para que arranque sin esperar). La caché de pip y npm usa como clave los lockfiles. Hay informes JUnit y Cobertura (cobertura visible en los MR) y expresiones `coverage:` para el badge. `terraform` usa `hashicorp/terraform:1.7.5` con `entrypoint: [""]`. Las reglas de `workflow` evitan pipelines duplicados (rama + MR).
+   - **GitHub:** los mismos 4 jobs, con `permissions: contents: read`, `concurrency` con cancelación y artefactos de cobertura. Terraform se ejecuta con `docker run hashicorp/terraform:1.7.5`, porque el runtime de Node de las acciones no funciona dentro de contenedores Alpine.
+   - Ningún pipeline necesita ni usa credenciales de nube.
+
+### Evidencias de verificación (reales)
+- **Frontend:**
+  - `npx prettier --check .` → OK · `npm run lint` → 0 errores y 0 avisos (las reglas `strictTypeChecked` también se aplican a los tests) · `npx tsc --noEmit` → OK.
+  - `npm test` → **35 passed** (22 `taskApi` + 13 `App`), estable en 3 de 3 ejecuciones.
+  - Cobertura v8: **sentencias 96.08 % (270/281) · ramas 88.88 % (152/171) · funciones 97.59 % (81/83) · líneas 97.68 % (253/259)**.
+  - `npm run build` → OK.
+- **Backend (Python 3.12.16):** `ruff check .` → `All checks passed!` · `ruff format --check .` → `30 files already formatted` · `pytest --cov` → **136 passed** (incluidos los 7 de arquitectura).
+- **Cobertura exacta del backend:** **global 99.10 %** (483 sentencias, 3 sin cubrir; 72 ramas, 2 parciales) · **dominio + aplicación 100.00 %**. `--fail-under=70` y `--fail-under=80` → OK.
+- **YAML:** ambos archivos se parsean (PyYAML) con 4 jobs cada uno. `actionlint` sobre `.github/workflows/ci.yml` → sin problemas.
+- **Ejecución local de los jobs de `.gitlab-ci.yml`:** cada job corre en su propia imagen con su `before_script` + `script` literales, sobre una copia limpia con solo los archivos versionables (ninguno es `node_modules`, `.env`, `dist` ni `.terraform`). La red estaba muy lenta durante la sesión (~40–75 kB/s) y las imágenes no tenían caché, así que la ejecución completa se canceló a mitad. Este es el estado real:
+
+  | Job | Resultado de la ejecución literal | Verificación equivalente ya superada |
+  | :-- | :-- | :-- |
+  | `python-lint` | **PASSED**: primero con la instalación completa (930 s) y después con el job optimizado, que solo instala `ruff==0.17.6` (277 s, casi todo descargando la rueda de 10,6 MB). `Python 3.12.16` · `All checks passed!` · `30 files already formatted` | — |
+  | `python-tests` | **Cancelado** mientras descargaba dependencias (pip sin caché) | Mismos comandos en `python:3.12-slim` (servicio `dev`): 136 passed, 99.10 % global, 100.00 % dominio + aplicación, umbrales OK. La expresión `coverage:` encaja con la línea `TOTAL ... 99.10%` de ese log. |
+  | `frontend` | **No llegó a ejecutarse** | Mismos comandos en local: `prettier --check`, `lint`, `tsc --noEmit`, `npm test` (35 passed, 97.68 % de líneas), `npm run build`. |
+  | `terraform` | **No llegó a ejecutarse** | Mismos comandos con la misma imagen `hashicorp/terraform:1.7.5` en la Fase 2: `fmt -check` OK, `init -backend=false` OK, `validate` → `Success!`. |
+
+  Queda pendiente para el primer push confirmar en los runners reales de GitLab y GitHub que `npm ci` sobre Linux instala el `package-lock.json` generado en Windows. Vite 8, Tailwind 4 y Rolldown usan binarios nativos opcionales por plataforma.
+- **Optimización de `python-lint`:** en ambos pipelines el job instala solo `ruff==0.17.6` en lugar de `requirements-dev.txt` (que arrastra boto3, pymongo, moto, etc.). La versión queda duplicada entre `requirements-dev.txt` y los dos pipelines; los tres archivos llevan un comentario que pide mantenerlas sincronizadas. Tras el cambio, el YAML se vuelve a validar y `actionlint` no encuentra problemas.
+- **Secretos:** el escaneo de los archivos versionables (URIs con credenciales, claves `AKIA…`, claves privadas, asignaciones de contraseñas o tokens) no encuentra ninguna coincidencia. En la primera pasada, la expresión regular tenía un fallo (`\s` dentro de corchetes en ERE) que habría ocultado los canarios del punto 4; se corrigió y se repitió el escaneo. Los únicos valores de prueba son `"testing"` (credenciales AWS ficticias para `moto`) y hosts `mongodb://localhost` / `atlas.invalid`, sin credenciales.
+
+## 8. Próximo paso
+Fase 5: documentación final, ADRs y preparación del despliegue. Pendiente de confirmación.
