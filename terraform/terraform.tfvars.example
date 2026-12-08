@@ -1,0 +1,15 @@
+# Copiar a terraform.tfvars (ignorado por Git) y ajustar.
+# Las credenciales de AWS NUNCA van aquí: usar `aws configure`, AWS_PROFILE o SSO.
+
+aws_region        = "us-east-1"
+project_name      = "todo-serverless"
+environment       = "dev"
+table_name        = "todo-tasks"
+cors_allow_origin = "https://<tu-proyecto>.vercel.app"
+
+lambda_memory_size = 256
+lambda_timeout     = 10
+log_retention_days = 14
+
+throttling_rate_limit  = 20
+throttling_burst_limit = 50
