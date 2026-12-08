@@ -42,8 +42,8 @@ export function TaskFilters({
                 active ? 'bg-ink text-paper' : 'text-ink-soft hover:bg-paper-deep hover:text-ink'
               }`}
             >
-              {option.label}
-              <span className={`ml-1.5 tabular-nums ${active ? 'opacity-80' : 'opacity-60'}`}>
+              {option.label}{' '}
+              <span className={`ml-0.5 tabular-nums ${active ? 'opacity-80' : 'opacity-60'}`}>
                 {option.count}
               </span>
             </button>
