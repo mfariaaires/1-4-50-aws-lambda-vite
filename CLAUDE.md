@@ -219,7 +219,7 @@ El sistema implementa una aplicación Todo List 100 % serverless con separación
 
 ## 7. Documentación Final (`README.md` y `docs/adrs/`)
 
-- El `README.md` final debe estar en español, sin citas artificiales ni referencias a criterios de evaluación, e incluir:
+- El README.md final debe estar en español, con redacción técnica directa y sin relleno, e incluir:
   1. Descripción del proyecto y problema que resuelve.
   2. Diagrama de arquitectura ASCII claro (flujo AWS/Local y flujo de despliegue público en Vercel).
   3. Estructura del proyecto y responsabilidades de cada capa.
