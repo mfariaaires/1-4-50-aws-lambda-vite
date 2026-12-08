@@ -1,11 +1,13 @@
 # CI pipeline: Python lint + tests (3.12), frontend checks and Terraform validation.
 # Mirrored in .github/workflows/ci.yml. No cloud credentials are needed or used.
+# Note: the `cloudrun` GitLab runner uses the shell executor (ignores `image:`),
+# so Python 3.12 (via uv) and Terraform 1.7.5 are provisioned in user space.
 
 stages:
   - lint
   - test
   - build
- 
+
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -19,29 +21,33 @@ default:
     - cloudrun
 
 variables:
-  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
-  PIP_DISABLE_PIP_VERSION_CHECK: "1"
-  PIP_ROOT_USER_ACTION: ignore
+  UV_CACHE_DIR: "$CI_PROJECT_DIR/.cache/uv"
   npm_config_cache: "$CI_PROJECT_DIR/.cache/npm"
 
 .python:
-  image: python:3.12-slim
   cache:
     key:
       files: [requirements.txt, requirements-dev.txt]
-    paths: [.cache/pip]
+    paths: [.cache/uv]
   before_script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh
+    - uv venv --clear --python 3.12 .venv
+    - . .venv/bin/activate
     - python --version
-    - pip install -r requirements-dev.txt
+    - uv pip install -r requirements-dev.txt
 
 python-lint:
   extends: .python
   stage: lint
-  # Only ruff is needed to lint (seconds instead of installing the whole dev stack).
-  # Keep the version in sync with requirements-dev.txt.
+  # Only ruff is needed to lint. Keep the version in sync with requirements-dev.txt.
   before_script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh
+    - uv venv --clear --python 3.12 .venv
+    - . .venv/bin/activate
     - python --version
-    - pip install ruff==0.17.6
+    - uv pip install ruff==0.17.6
   script:
     - ruff check .
     - ruff format --check .
@@ -66,7 +72,6 @@ python-tests:
 frontend:
   stage: build
   needs: []
-  image: node:24-slim
   cache:
     key:
       files: [frontend/package-lock.json]
@@ -95,10 +100,20 @@ frontend:
 
 terraform:
   stage: lint
-  image:
-    name: hashicorp/terraform:1.7.5
-    entrypoint: [""]
   before_script:
+    - mkdir -p "$CI_PROJECT_DIR/.bin"
+    - export PATH="$CI_PROJECT_DIR/.bin:$PATH"
+    - |
+      if ! command -v terraform >/dev/null 2>&1; then
+        curl -fsSL "https://releases.hashicorp.com/terraform/1.7.5/terraform_1.7.5_linux_amd64.zip" -o /tmp/terraform.zip
+        if command -v unzip >/dev/null 2>&1; then
+          unzip -oq /tmp/terraform.zip -d "$CI_PROJECT_DIR/.bin"
+        else
+          python3 -m zipfile -e /tmp/terraform.zip "$CI_PROJECT_DIR/.bin"
+        fi
+        chmod +x "$CI_PROJECT_DIR/.bin/terraform"
+        rm -f /tmp/terraform.zip
+      fi
     - cd terraform
     - terraform version
   script:
