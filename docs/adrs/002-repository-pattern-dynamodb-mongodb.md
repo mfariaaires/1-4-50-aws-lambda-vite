@@ -9,7 +9,16 @@
 El backend tiene que funcionar sobre **dos almacenamientos**:
 
 1. **AWS DynamoDB** (tabla `todo-tasks`): el flujo oficial, desplegado con Terraform. En local se usa DynamoDB Local.
-2. **MongoDB Atlas (Free M0)**: el flujo de la demo pública y gratuita en Vercel, porque no hay una cuenta de AWS activa en la que desplegar la Lambda.
+2. **MongoDB Atlas (Free M0)**: el flujo de la demo pública y gratuita en Vercel.
+
+### Por qué existe el adaptador MongoDB (no figura en el enunciado original)
+
+El enunciado solo pide DynamoDB. El adaptador MongoDB se añade por una restricción externa: **el acceso y la facturación de AWS están restringidos geográficamente desde Venezuela**, lo que impide operar una cuenta activa de AWS en la que ejecutar `terraform apply`. Sin cuenta no se puede publicar la Lambda, y el proyecto se quedaría sin una demo pública verificable.
+
+La respuesta no es abandonar AWS ni rebajar el flujo oficial:
+
+- **El flujo oficial sigue siendo 100 % AWS:** `STORAGE_BACKEND=dynamodb` es el valor por defecto, el entrypoint es `lambda/handler.py` (Python 3.12) y `terraform/` está completo y validado (`fmt -check`, `init -backend=false`, `validate`). Está probado con **DynamoDB Local persistente** (volumen Docker, verificado tras reiniciar el contenedor) y con **`moto`** en los tests de integración.
+- **MongoDB Atlas entra únicamente como adaptador intercambiable** bajo el patrón Repository. Su único fin es publicar en Vercel una **demo real y persistente**, sin duplicar lógica de negocio y sin recurrir a almacenamiento efímero (memoria o disco temporal de la función, que se pierde entre invocaciones). Así, la demo pública ejecuta exactamente el mismo router, las mismas validaciones y los mismos casos de uso que la Lambda.
 
 Las reglas de negocio (título de 1–200 caracteres, `completed` booleano estricto, UUID válido, `PUT` parcial sin *upsert*, orden por `createdAt`, filtros y búsqueda), el contrato HTTP y el sobre de errores **tienen que ser idénticos** en ambos despliegues. Duplicar esa lógica en dos backends haría que divergieran con el tiempo.
 
@@ -83,7 +92,7 @@ Un test de control comprueba que el detector sí encuentra una violación, para 
 **Positivas**
 
 - **Mismo comportamiento verificado en ambos backends:** `test_lambda_handler.py` (DynamoDB emulado con `moto`) y `test_vercel_api.py` (MongoDB con `mongomock`) recorren el mismo router y comprueban los mismos códigos de error.
-- **Testabilidad:** el dominio y la aplicación se prueban con un repositorio en memoria (100 % de cobertura en esas capas, 99,10 % global).
+- **Testabilidad:** el dominio y la aplicación se prueban con un repositorio en memoria (100 % de cobertura en esas capas, 99,11 % global con 144 tests).
 - **Arranque en frío más ligero:** cada despliegue carga solo su driver. Se comprobó cargando `api/index.py` en un Python 3.12 sin dependencias instaladas: ni `pymongo` ni `boto3` aparecen en `sys.modules`.
 - **Extensible:** otro almacenamiento solo requiere un adaptador nuevo y una rama en la factory.
 

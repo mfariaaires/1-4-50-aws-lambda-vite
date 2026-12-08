@@ -13,7 +13,7 @@ El frontend (Vite, desplegado en Vercel) necesita un endpoint HTTPS público par
 3. **Pago por uso** sin coste fijo mensual y sin servidores que mantener.
 4. **Control básico de abuso**, porque el endpoint es público y sin autenticación.
 
-El enunciado del proyecto documenta que la primera aproximación, una **Lambda Function URL** pública, devolvía `403 Forbidden` por las restricciones de acceso público que AWS ha ido endureciendo en Lambda, y que la migración a API Gateway v2 resolvió el problema. En este proyecto no hay una cuenta de AWS activa, así que ese `403` no se ha reproducido: se trata como una **restricción documentada**, no como una medición propia.
+El enunciado del proyecto documenta que la primera aproximación, una **Lambda Function URL** pública, devolvía `403 Forbidden` por las restricciones de acceso público que AWS ha ido endureciendo en Lambda, y que la migración a API Gateway v2 resolvió el problema. En este proyecto no hay una cuenta de AWS activa (el acceso y la facturación de AWS están restringidos geográficamente desde Venezuela; ver [ADR 002](002-repository-pattern-dynamodb-mongodb.md)), así que ese `403` no se ha reproducido: se trata como una **restricción documentada**, no como una medición propia.
 
 ## Decisión
 
