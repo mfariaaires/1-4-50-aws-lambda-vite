@@ -92,5 +92,48 @@ Rama: `feature/phase-2-infra-vercel` (creada desde `feature/phase-1-backend`).
 - **`api/index.py` aislado** (Python 3.12 sin dependencias instaladas, `python -I`, cwd `/tmp`): `GET /api/health` → 200 `mongodb`, `OPTIONS` → 204, `/api/nope` → 404 `ROUTE_NOT_FOUND`, `GET /api/tasks` sin `MONGODB_URI` → 500 `INTERNAL_ERROR` controlado. Ni `pymongo` ni `boto3` se importan. Así se confirma que el adaptador solo usa la librería estándar y delega toda la lógica en `get_router()`.
 - **Escaneo de secretos** en `terraform/`, `api/`, `vercel.json` y `.env.example` (contraseñas, tokens, claves `AKIA…` y URIs de MongoDB con credenciales) → `Sin coincidencias de secretos.`
 
-## 6. Próximo paso
-Fase 3: frontend editorial (Vite + React + TypeScript + Tailwind), pendiente de confirmación.
+## 6. Fase 3 — Frontend editorial (completada)
+Rama: `feature/phase-3-frontend` (creada desde `feature/phase-2-infra-vercel`).
+
+### Archivos creados
+- **Configuración:** `frontend/package.json` (versiones exactas), `package-lock.json`, `eslint.config.js`, `.prettierrc`, `.prettierignore`, `tsconfig.json`, `vite.config.ts`, `index.html` (Playfair Display + Lora desde Google Fonts), `.env.example` y `public/` (`favicon.svg`, `check.svg`).
+- **Código:** `src/main.tsx`, `App.tsx`, `index.css` (tokens `@theme` de Tailwind v4), `vite-env.d.ts`, `types/task.ts`, `services/taskApi.ts`, `hooks/useTasks.ts` y los componentes `Header`, `TaskStats`, `TaskForm`, `TaskFilters`, `TaskItem`, `TaskList` y `ErrorBanner`.
+
+### Stack (versiones fijadas)
+React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5 (`@tailwindcss/vite`) · TypeScript 6.0.3 · ESLint 10.16 + typescript-eslint 8.75 (`strictTypeChecked` + `stylisticTypeChecked`) + react-hooks 7.1 (reglas del React Compiler) + react-refresh · Prettier 3.10 + `prettier-plugin-tailwindcss`.
+
+### Decisiones y ajustes técnicos
+1. **TypeScript 6.0 en lugar de 7.0:** la última versión disponible es 7.0.2, pero `typescript-eslint` 8.75 solo admite `typescript >=4.8.4 <6.1.0`. Se fija `6.0.3` para mantener el lint con tipos.
+2. **Filtrado y búsqueda en el cliente:** la lista completa se carga una vez (`GET /tasks` sin parámetros) y el filtro y la búsqueda se aplican en memoria. La búsqueda es instantánea, sin peticiones por tecla, y el contador de progreso siempre refleja el total real. `taskApi.listTasks` también admite `status` y `q`, alineado con el backend, para otros clientes.
+3. **Reglas espejo del backend:** el título se valida tras `trim` y se mide en code points (`Array.from`, la misma unidad que `len()` en Python). El orden es `createdAt` desc con desempate por `id` desc. Así la UI coincide con la API sin volver a pedir la lista.
+4. **URL de la API:** se usa `VITE_API_URL` si está definida (se eliminan las barras finales). Si no, en un build de producción se usa `/api` (la función de Vercel en el mismo dominio). En desarrollo sin la variable se lanza un error `CONFIG_ERROR` explícito que se muestra en la UI. La URL se resuelve de forma perezosa, así que un error de configuración nunca deja la página en blanco.
+5. **Cliente HTTP:** `ApiError` tipado (`status`, `code`, `message`, `details`). Analiza el sobre `{ error: { code, message, details } }`, convierte los fallos de red en `NETWORK_ERROR` con un mensaje en español y deja pasar los `AbortError` de las cancelaciones.
+6. **Reintento de operaciones fallidas:** la mutación fallida se guarda como dato (`{ kind: 'create' | 'update' | 'delete', ... }`) y `ErrorBanner` → «Reintentar» la vuelve a ejecutar. Los errores de carga inicial muestran su propio bloque con «Reintentar», que reejecuta el efecto mediante un `reloadToken`. Con esto se cumplen las reglas del React Compiler: nada de `setState` síncrono en efectos ni callbacks referenciados antes de declararse.
+7. **Estados de la UI:**
+   - skeletons con `aria-busy` durante la carga;
+   - spinner y botones o controles deshabilitados por tarea (`saving` / `deleting`) y en el formulario (`Añadiendo…`);
+   - dos estados vacíos distintos («Tu cuaderno está en blanco» frente a «Ningún resultado», con un mensaje según la búsqueda o el filtro y el botón «Ver todas las tareas»);
+   - edición inline con `Enter`, `Escape`, «Guardar» y «Cancelar» (también se entra con doble clic en el título).
+8. **Accesibilidad y responsive:** etiquetas en todos los controles, `aria-pressed` en los filtros, `role="progressbar"`, `role="alert"`/`status`, anillos de foco visibles, `prefers-reduced-motion` y diseño en una columna de `max-w-2xl` que pasa a vertical en móvil.
+9. **Script `build` = `tsc --noEmit && vite build`**, para que Vercel y la CI no puedan publicar un build con errores de tipos.
+
+### Evidencias de verificación (reales)
+- `npx prettier --check .` → `All matched files use Prettier code style!`
+- `npx tsc --noEmit` → sin errores.
+- `npm run lint` (`--max-warnings=0`) → sin errores ni avisos. En la primera pasada detectó 15 problemas reales (`setState` síncrono en un efecto, closures usados antes de declararse, `FormEvent` obsoleto, promesas sin gestionar en handlers, aserciones innecesarias), todos corregidos.
+- `npm run build` → `dist/index.html` 1,00 kB · CSS 23,00 kB (5,31 kB gzip) · JS 238 kB (74,7 kB gzip) · `✓ built in 448ms`.
+- `vite.config.ts` (`outDir: 'dist'`) coincide con `vercel.json` (`"outputDirectory": "frontend/dist"`).
+- `vite preview`: `/` → 200, `/check.svg` y `/favicon.svg` → 200 `image/svg+xml`. El bundle contiene `http://localhost:8000` tomado de `frontend/.env`. En `src/` no hay URLs (solo un ejemplo dentro de un comentario JSDoc).
+- `vite dev` (`:5173`) sirve la app e inyecta `import.meta.env.VITE_API_URL = "http://localhost:8000"`.
+- Preflight CORS desde `Origin: http://localhost:5173` → `204` con `Access-Control-Allow-Origin: *` y los métodos y headers correctos.
+- **Cliente real `taskApi.ts` ejecutado con Node 24 contra la API local + DynamoDB Local:**
+  - `health` → `dynamodb`;
+  - `createTask` (título guardado tras `trim`) → filtro `status=pending&q=FRONTEND` → `updateTask` (`completed` y título) → `getTask` → `deleteTask` → `getTask` 404 `NOT_FOUND`;
+  - errores tipados: 422 `VALIDATION_ERROR` (título vacío, `completed` no booleano), 400 `INVALID_ID`;
+  - backend caído → `NETWORK_ERROR`; desarrollo sin variable → `CONFIG_ERROR`; producción sin variable → `/api`.
+- **Render de componentes (SSR mediante Vite):** cabecera editorial, estadísticas, formulario (`0/200`), filtros con contadores, skeleton (`aria-busy="true"`), estado de error con «Reintentar», los dos estados vacíos (con mensajes según la búsqueda o el filtro), lista y tarea en estado «Guardando…».
+- **Limitación:** la extensión Claude in Chrome no estaba conectada, así que no se pudo hacer una prueba visual interactiva en el navegador (clics, teclado). La interacción quedará cubierta por los tests de `vitest` + Testing Library + `user-event` de la Fase 4.
+- **Escaneo de secretos** en `frontend/` (sin `node_modules`, `dist` ni el lockfile) → `Sin coincidencias de secretos.` `frontend/.env` está ignorado (`.gitignore:2:.env`).
+
+## 7. Próximo paso
+Fase 4: tests del frontend (`vitest` + Testing Library), pipelines de CI y cobertura. Pendiente de confirmación.
