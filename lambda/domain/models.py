@@ -113,5 +113,5 @@ def parse_status(value: str | None) -> TaskStatus:
     except ValueError:
         raise InvalidQueryError(
             "El parámetro 'status' debe ser 'all', 'pending' o 'completed'.",
-            {"param": "status", "allowed": [s.value for s in TaskStatus]},
+            {"param": "status", "allowed": [status.value for status in TaskStatus]},
         ) from None
