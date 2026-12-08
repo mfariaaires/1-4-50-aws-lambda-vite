@@ -1,11 +1,14 @@
 """End-to-end through lambda_handler with API Gateway v2 events and a moto table."""
 
+import base64
 import json
 
 import pytest
 
 import handler
 from infrastructure.factory import ConfigurationError, StorageSettings, create_repository
+
+UTF8_ERROR = "El cuerpo de la petición no está codificado en UTF-8 válido."
 
 
 def event(method: str, path: str, body=None, query=None) -> dict:
@@ -65,6 +68,32 @@ def test_validation_and_health(lambda_env):
     assert invoke("PUT", "/tasks/not-a-uuid", {"title": "x"})[0] == 400
     status, body, _ = invoke("GET", "/health")
     assert (status, body["storageBackend"]) == (200, "dynamodb")
+
+
+def test_base64_body_with_invalid_utf8_is_rejected(lambda_env):
+    latin1 = base64.b64encode('{"title": "Grabar la demo de la aplicación"}'.encode("latin-1"))
+    raw_event = event("POST", "/tasks") | {"body": latin1.decode(), "isBase64Encoded": True}
+
+    result = handler.lambda_handler(raw_event, None)
+
+    assert result["statusCode"] == 400
+    assert json.loads(result["body"])["error"] == {
+        "code": "INVALID_JSON",
+        "message": UTF8_ERROR,
+        "details": {},
+    }
+    assert lambda_env.scan()["Items"] == []
+
+
+def test_base64_body_with_valid_utf8_keeps_accents(lambda_env):
+    utf8 = base64.b64encode('{"title": "Medir el arranque en frío"}'.encode())
+    raw_event = event("POST", "/tasks") | {"body": utf8.decode(), "isBase64Encoded": True}
+
+    result = handler.lambda_handler(raw_event, None)
+
+    assert result["statusCode"] == 201
+    task_id = json.loads(result["body"])["id"]
+    assert lambda_env.get_item(Key={"id": task_id})["Item"]["title"] == "Medir el arranque en frío"
 
 
 def test_preflight(lambda_env):

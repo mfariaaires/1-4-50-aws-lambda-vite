@@ -14,6 +14,7 @@ from interfaces.http_router import (
 from tests.conftest import make_clock, make_id_factory
 
 MISSING_ID = "00000000-0000-4000-8000-000000000999"
+UTF8_ERROR = "El cuerpo de la petición no está codificado en UTF-8 válido."
 
 
 @pytest.fixture
@@ -27,7 +28,7 @@ def router(service):
 
 
 def call(router, method, path, body=None, query=None):
-    raw = body if isinstance(body, str) or body is None else json.dumps(body)
+    raw = body if isinstance(body, (str, bytes)) or body is None else json.dumps(body)
     return router.dispatch(HttpRequest(method=method, path=path, query=query or {}, body=raw))
 
 
@@ -131,6 +132,37 @@ class TestErrors:
         assert "LEAK-CANARY" not in json.dumps(response.body)
 
 
+class TestUtf8Bodies:
+    """Raw bodies are decoded strictly: invalid UTF-8 is rejected, never replaced."""
+
+    LATIN1_BODY = '{"title": "Preparar la presentación"}'.encode("latin-1")
+
+    @pytest.mark.parametrize("method", ["POST", "PUT"])
+    def test_invalid_utf8_is_rejected_and_nothing_is_saved(self, router, memory_repository, method):
+        created = call(router, "POST", "/tasks", {"title": "Original"}).body
+        path = "/tasks" if method == "POST" else f"/tasks/{created['id']}"
+
+        response = call(router, method, path, self.LATIN1_BODY)
+
+        assert response.status_code == 400
+        assert response.body == {
+            "error": {"code": "INVALID_JSON", "message": UTF8_ERROR, "details": {}}
+        }
+        assert [task.title for task in memory_repository.items.values()] == ["Original"]
+        assert all("�" not in task.title for task in memory_repository.items.values())
+
+    def test_valid_utf8_bytes_keep_every_character(self, router):
+        title = "Preparar la presentación — ñ, ü, 漢字 y 🚀"
+        response = call(router, "POST", "/tasks", json.dumps({"title": title}).encode("utf-8"))
+        assert response.status_code == 201
+        assert response.body["title"] == title
+
+    def test_empty_bytes_body_is_reported_as_missing(self, router):
+        response = call(router, "POST", "/tasks", b"   ")
+        assert response.status_code == 400
+        assert response.body["error"]["message"] == "El cuerpo de la petición es obligatorio."
+
+
 class TestCors:
     def test_preflight_any_path_is_204(self, router):
         response = call(router, "OPTIONS", "/tasks/whatever")
@@ -169,7 +201,7 @@ class TestApiGatewayV2Adapters:
         assert request.path == "/tasks"
         assert request.query == {"q": "pan"}
         assert request.headers == {"content-type": "application/json"}
-        assert request.body == '{"title": "a"}'
+        assert request.body == b'{"title": "a"}'  # raw bytes, decoded strictly by the router
 
     def test_request_defaults(self):
         request = request_from_apigw_v2({})

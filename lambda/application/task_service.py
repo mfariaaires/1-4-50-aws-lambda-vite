@@ -42,13 +42,13 @@ class TaskService:
 
         tasks = self._repository.list_all()
         if status_filter is TaskStatus.PENDING:
-            tasks = [t for t in tasks if not t.completed]
+            tasks = [task for task in tasks if not task.completed]
         elif status_filter is TaskStatus.COMPLETED:
-            tasks = [t for t in tasks if t.completed]
+            tasks = [task for task in tasks if task.completed]
         if needle:
-            tasks = [t for t in tasks if needle in t.title.casefold()]
+            tasks = [task for task in tasks if needle in task.title.casefold()]
 
-        return sorted(tasks, key=lambda t: (t.created_at, t.id), reverse=True)
+        return sorted(tasks, key=lambda task: (task.created_at, task.id), reverse=True)
 
     def get_task(self, task_id: str) -> Task:
         canonical_id = validate_task_id(task_id)

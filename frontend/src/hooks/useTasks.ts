@@ -24,10 +24,10 @@ export function validateTitle(raw: string): string | null {
 
 /** Same order as the API: createdAt desc, ties broken by id desc. */
 export function sortTasks(tasks: Task[]): Task[] {
-  return [...tasks].sort((a, b) => {
-    if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
-    if (a.id === b.id) return 0;
-    return a.id < b.id ? 1 : -1;
+  return [...tasks].sort((left, right) => {
+    if (left.createdAt !== right.createdAt) return left.createdAt < right.createdAt ? 1 : -1;
+    if (left.id === right.id) return 0;
+    return left.id < right.id ? 1 : -1;
   });
 }
 
