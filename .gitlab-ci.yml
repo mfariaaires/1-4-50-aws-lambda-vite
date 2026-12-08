@@ -1,0 +1,105 @@
+# CI pipeline: Python lint + tests (3.12), frontend checks and Terraform validation.
+# Mirrored in .github/workflows/ci.yml. No cloud credentials are needed or used.
+
+stages:
+  - lint
+  - test
+  - build
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+default:
+  interruptible: true
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_ROOT_USER_ACTION: ignore
+  npm_config_cache: "$CI_PROJECT_DIR/.cache/npm"
+
+.python:
+  image: python:3.12-slim
+  cache:
+    key:
+      files: [requirements.txt, requirements-dev.txt]
+    paths: [.cache/pip]
+  before_script:
+    - python --version
+    - pip install -r requirements-dev.txt
+
+python-lint:
+  extends: .python
+  stage: lint
+  # Only ruff is needed to lint (seconds instead of installing the whole dev stack).
+  # Keep the version in sync with requirements-dev.txt.
+  before_script:
+    - python --version
+    - pip install ruff==0.17.6
+  script:
+    - ruff check .
+    - ruff format --check .
+
+python-tests:
+  extends: .python
+  stage: test
+  script:
+    - pytest --cov --cov-report=term-missing --cov-report=xml:coverage.xml --junitxml=pytest-report.xml
+    - coverage report --fail-under=70
+    - coverage report --include="lambda/domain/*,lambda/application/*" --fail-under=80
+  coverage: '/^TOTAL\s+.*\s(\d+(?:\.\d+)?)%$/'
+  artifacts:
+    when: always
+    expire_in: 1 week
+    reports:
+      junit: pytest-report.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+
+frontend:
+  stage: build
+  needs: []
+  image: node:24-slim
+  cache:
+    key:
+      files: [frontend/package-lock.json]
+    paths: [.cache/npm]
+  before_script:
+    - cd frontend
+    - node --version
+    - npm ci --no-audit --no-fund
+  script:
+    - npx prettier --check .
+    - npm run lint
+    - npx tsc --noEmit
+    - npm test
+    - npm run build
+  coverage: '/^All files\s*\|\s*(\d+(?:\.\d+)?)/'
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - frontend/coverage/
+      - frontend/dist/
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: frontend/coverage/cobertura-coverage.xml
+
+terraform:
+  stage: lint
+  image:
+    name: hashicorp/terraform:1.7.5
+    entrypoint: [""]
+  before_script:
+    - cd terraform
+    - terraform version
+  script:
+    - terraform fmt -check -recursive -diff
+    - terraform init -backend=false -input=false
+    - terraform validate

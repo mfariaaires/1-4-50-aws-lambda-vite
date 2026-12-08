@@ -56,7 +56,7 @@ def test_delete(repository):
 
 def test_driver_errors_become_storage_error():
     collection = MagicMock()
-    collection.find.side_effect = ServerSelectionTimeoutError("mongodb://user:secret@host")
+    collection.find.side_effect = ServerSelectionTimeoutError("driver detail LEAK-CANARY-7F3A")
     with pytest.raises(StorageError) as exc:
         MongoDBTaskRepository(collection).list_all()
-    assert "secret" not in str(exc.value)
+    assert "LEAK-CANARY" not in str(exc.value)

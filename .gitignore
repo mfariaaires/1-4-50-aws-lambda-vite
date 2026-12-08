@@ -16,6 +16,10 @@ venv/
 coverage.xml
 htmlcov/
 *.egg-info/
+pytest-report.xml
+
+# --- CI caches ---
+.cache/
 
 # --- Node / Frontend ---
 node_modules/

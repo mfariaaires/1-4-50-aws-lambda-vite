@@ -1,0 +1,87 @@
+# Mirror of .gitlab-ci.yml: Python lint + tests (3.12), frontend checks and Terraform validation.
+# No cloud credentials are needed or used.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-lint:
+    name: Python lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Only ruff is needed to lint. Keep the version in sync with requirements-dev.txt.
+      - run: pip install ruff==0.17.6
+      - run: ruff check .
+      - run: ruff format --check .
+
+  python-tests:
+    name: Python tests + coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pytest --cov --cov-report=term-missing --cov-report=xml:coverage.xml
+      - name: Coverage gate (global >= 70 %)
+        run: coverage report --fail-under=70
+      - name: Coverage gate (domain + application >= 80 %)
+        run: coverage report --include="lambda/domain/*,lambda/application/*" --fail-under=80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-coverage
+          path: coverage.xml
+
+  frontend:
+    name: Frontend (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx prettier --check .
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+
+  terraform:
+    name: Terraform (fmt, validate)
+    runs-on: ubuntu-latest
+    env:
+      TF: docker run --rm -v ${{ github.workspace }}/terraform:/workspace -w /workspace hashicorp/terraform:1.7.5
+    steps:
+      - uses: actions/checkout@v4
+      - run: $TF version
+      - run: $TF fmt -check -recursive -diff
+      - run: $TF init -backend=false -input=false
+      - run: $TF validate

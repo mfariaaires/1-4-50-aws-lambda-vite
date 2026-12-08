@@ -122,13 +122,13 @@ class TestErrors:
 
     def test_unexpected_exception_is_controlled_500(self, caplog):
         def broken_service():
-            raise RuntimeError("secret connection string mongodb://user:pass@host")
+            raise RuntimeError("internal detail LEAK-CANARY-7F3A")
 
         router = build_router(broken_service, storage_backend="mongodb")
         response = call(router, "GET", "/tasks")
         assert response.status_code == 500
         assert response.body["error"]["code"] == "INTERNAL_ERROR"
-        assert "secret" not in json.dumps(response.body)
+        assert "LEAK-CANARY" not in json.dumps(response.body)
 
 
 class TestCors:
