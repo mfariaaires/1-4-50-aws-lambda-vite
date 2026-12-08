@@ -212,5 +212,47 @@ Al sembrar los datos de demostración desde Git Bash, el JSON salió en la codif
 - **Precios:** confirmados en las páginas de AWS de diciembre de 2026 los de DynamoDB bajo demanda (0,625 $ y 0,125 $ por millón), las peticiones de Lambda y la duración x86, y API Gateway HTTP (1 $/M). No se pudieron reconfirmar el aprovisionado (0,00065 $/WCU-h y 0,00013 $/RCU-h) ni la tarifa exacta de arm64: el ADR los marca como «tarifa de referencia, verificar». Las tablas se calcularon con un script (no a mano) y se volvieron a comprobar.
 - **Conclusión honesta del ADR 003:** bajo demanda es entre ~3 y ~6 veces más barato con tráfico a ráfagas y cuesta 0 en reposo. Con tráfico sostenido y autoescalado ideal, el aprovisionado sale más barato a partir de ~1 M de peticiones al mes (−42 % a 100 M), con un punto de equilibrio en el **28,9 % de utilización**. El mayor factor de coste es el `Scan`, que crece con la tabla.
 
-## 9. Próximo paso
-Fase 5B: `README.md` final (conservando al final el bloque `cc:que-se-valora`). Pendiente de confirmación.
+## 9. Fase 5B — Corrección UTF-8, ADRs y `README.md` final (completada)
+Rama: `feature/phase-5-docs-adrs`.
+
+### Corrección UTF-8 (hallazgo de la Fase 5A)
+- **Diseño:** los adaptadores de transporte ya no decodifican. `request_from_apigw_v2` entrega los cuerpos `isBase64Encoded` como `bytes` y `api/index.py` entrega los bytes crudos. La decodificación ocurre en un único punto, `parse_json_object`, en **modo estricto**. Los bytes UTF-8 inválidos devuelven `400 INVALID_JSON` («El cuerpo de la petición no está codificado en UTF-8 válido.») y no se persiste nada. Ya no queda ningún `errors="replace"` en el código. El servidor local ya codificaba en base64 los cuerpos no UTF-8, así que hereda el comportamiento sin cambios.
+- **Tests nuevos (8):**
+  - router: POST y PUT con bytes Latin-1 → 400 sin cambios en el repositorio; bytes UTF-8 válidos con acentos, CJK y emoji → 201 conservando cada carácter; cuerpo de solo espacios en bytes → 400;
+  - handler + `moto`: evento base64 Latin-1 → 400 con la tabla vacía; base64 UTF-8 → 201 con el acento intacto en DynamoDB;
+  - Vercel + `mongomock`: Latin-1 → 400 sin documentos; UTF-8 → título guardado literalmente; y el mismo caso por HTTP real con la clase `handler`.
+  - Se actualiza el test del adaptador, que ahora espera `bytes`.
+- **Verificación end-to-end:** se reinició el servicio `api` y se repitió exactamente la petición del hallazgo (`--data-binary` con `"presentación"` en Latin-1) contra `http://localhost:8000`: `400 INVALID_JSON`, tabla con el mismo número de tareas antes y después.
+
+### Otros cambios
+- **ADR 002 (Contexto):** se justifica el adaptador MongoDB Atlas M0. El acceso y la facturación de AWS están restringidos geográficamente desde Venezuela, lo que impide operar una cuenta activa para `terraform apply`. El flujo oficial sigue siendo 100 % AWS y MongoDB es solo un adaptador intercambiable para una demo persistente en Vercel. La cobertura citada se actualiza a 99,11 % con 144 tests.
+- **ADR 001:** se añade la causa de que no haya cuenta activa, con un enlace al ADR 002. El ADR 003 no cambia (aprobado tal cual).
+- **Nombres descriptivos:** las variables de una letra pasan a nombres del dominio (`task`, `status`, `name`/`value`, `raw_headers`; `left`/`right` en el comparador del frontend). Es un cambio sin efecto en el comportamiento, verificado con las suites completas.
+- **`README.md` definitivo:**
+  - qué resuelve y diagrama ASCII de los tres flujos (AWS, local y Vercel + Atlas);
+  - estructura y regla de capas;
+  - arranque local en PowerShell y Bash con URLs exactas;
+  - capturas, contrato de la API y tabla de errores;
+  - `curl` reales (201, 200 con array, 200, 422 y 200);
+  - comandos y métricas de verificación;
+  - 6 decisiones con su *trade-off* y resumen numérico del ADR 003;
+  - tabla de revisión crítica con 12 hallazgos;
+  - despliegue en AWS y Vercel con el marcador `<!-- VERCEL_PUBLIC_URL -->` para la Fase 6.
+  - Al final, el bloque `cc:que-se-valora` **extraído por programa** de `REQUERIMIENTO.md` (idéntico byte a byte) y la firma como última línea del archivo.
+- **Ejemplos `curl` reales sin exponer datos personales:** se generaron con una instancia temporal de la misma API (código con el fix UTF-8) sobre una tabla vacía `todo-tasks-readme`, eliminada después junto con su contenedor.
+- **Corrección de una instrucción del README:** la nota para ejecutar la API sin contenedor no indicaba copiar `.env`. Sin él, `DYNAMODB_ENDPOINT_URL` queda vacío y `boto3` apuntaría a AWS real. Ahora el paso es explícito.
+
+### Auditorías
+- **Secretos en el historial** (`git log --all -p | grep -iE 'api_key|secret|password'`, 24 commits): ningún secreto real. Las coincidencias son texto de documentación, valores ficticios (`local`, `testing`), el marcador `<password>` de `.env.example` y los dos **canarios antiguos** (`mongodb://user:secret@host`, `mongodb://user:pass@host`, sustituidos en la Fase 4), presentes en los commits `5ed7277` y `034c3bb`, **que nunca se han subido** (el remoto solo tiene `origin/main`). Un escaneo adicional de formatos de token reales (AWS `AKIA`/`ASIA`, Atlas con credenciales, claves privadas, GitHub, GitLab, Slack, OpenAI y Google) no encuentra nada.
+- **Nombres genéricos:** ningún identificador del tipo `tmp`, `data2`, `aux` o similar en el código vivo. Tampoco hay `TODO`/`FIXME` ni archivos temporales versionados.
+- **Redacción:** ningún archivo ni commit propio menciona criterios de evaluación. Las únicas coincidencias (fuera del bloque original) están en archivos o commits ajenos a este trabajo: una línea de la especificación `CLAUDE.md` y el commit `16ff73b` del curso, ya publicado en `origin/main`.
+- **Comandos del README:**
+  - comprobación estática sin problemas (enlaces, rutas, scripts npm, servicios de compose y 9 datos contrastados con el repositorio);
+  - todos los comandos ejecutados literalmente con exit 0: `docker compose --profile tools run --rm dev` (144 passed, 99,11 %); el comando de umbrales (99,11 % y 100,00 %); `prettier`, `lint`, `tsc`, `npm test` (35 passed; 97,68 / 96,08 / 88,88 / 97,59 %) y `build`; Terraform `fmt -check`, `init -backend=false` y `validate`.
+
+### Métricas finales
+- **Backend:** 144 tests, cobertura global 99,11 % (489 sentencias, 3 sin cubrir) y 100,00 % en dominio + aplicación.
+- **Frontend:** 35 tests; líneas 97,68 %, sentencias 96,08 %, ramas 88,88 %, funciones 97,59 %.
+
+## 10. Próximo paso
+Merge de las ramas de fase en `main`, push a `origin` (GitLab) y `github`, y Fase 6 (despliegue en Vercel). Pendiente de confirmación.
