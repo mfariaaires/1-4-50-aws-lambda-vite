@@ -39,7 +39,7 @@ def build_request(method: str, target: str, headers: dict[str, str], body: bytes
         path=strip_api_prefix(url.path or "/"),
         query=query,
         headers={key.lower(): value for key, value in headers.items()},
-        body=body.decode("utf-8", errors="replace") if body else None,
+        body=body or None,  # raw bytes: decoded strictly (UTF-8) by the shared router
     )
 
 

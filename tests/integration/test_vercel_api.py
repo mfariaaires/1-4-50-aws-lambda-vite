@@ -14,6 +14,7 @@ import handler
 
 ORIGIN = "https://todo.vercel.app"
 MISSING_ID = "00000000-0000-4000-8000-000000000999"
+UTF8_ERROR = "El cuerpo de la petición no está codificado en UTF-8 válido."
 
 
 @pytest.fixture
@@ -126,6 +127,22 @@ def test_error_envelope(mongo_client, method, target, body, status, code):
     assert response.body["error"]["code"] == code
 
 
+def test_invalid_utf8_body_is_rejected_and_not_persisted(mongo_client):
+    latin1 = '{"title": "Configurar el despliegue en Vercel con acentuación"}'.encode("latin-1")
+    response = call("POST", "/api/tasks", latin1)
+    assert response.status_code == 400
+    assert response.body["error"]["message"] == UTF8_ERROR
+    assert mongo_client["todo"]["tasks"].count_documents({}) == 0
+
+
+def test_valid_utf8_body_is_stored_verbatim(mongo_client):
+    title = "Revisar la política IAM de mínimo privilegio 🔐"
+    response = call("POST", "/api/tasks", json.dumps({"title": title}, ensure_ascii=False).encode())
+    assert response.status_code == 201
+    stored = mongo_client["todo"]["tasks"].find_one({"_id": response.body["id"]})
+    assert stored["title"] == title
+
+
 def test_missing_mongodb_uri_is_controlled_500(monkeypatch):
     monkeypatch.setenv("STORAGE_BACKEND", "mongodb")
     monkeypatch.delenv("MONGODB_URI", raising=False)
@@ -168,6 +185,17 @@ def test_handler_class_over_real_http(mongo_client):
             urllib.request.urlopen(f"{base}/api/tasks/bad-id")
         assert exc.value.code == 400
         assert json.loads(exc.value.read())["error"]["code"] == "INVALID_ID"
+
+        latin1 = urllib.request.Request(
+            f"{base}/api/tasks",
+            data='{"title": "acción"}'.encode("latin-1"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(latin1)
+        assert exc.value.code == 400
+        assert "UTF-8" in json.loads(exc.value.read())["error"]["message"]
     finally:
         server.shutdown()
         server.server_close()

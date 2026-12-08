@@ -43,7 +43,9 @@ class HttpRequest:
     path: str
     query: dict[str, str] = field(default_factory=dict)
     headers: dict[str, str] = field(default_factory=dict)
-    body: str | None = None
+    # Raw bytes when the transport delivers them undecoded (base64 events, Vercel):
+    # they are decoded strictly in parse_json_object, never with character replacement.
+    body: str | bytes | None = None
 
 
 @dataclass(slots=True)
@@ -161,13 +163,24 @@ class Router:
         return headers
 
 
-def parse_json_object(body: str | None) -> dict[str, Any]:
-    """Parse a request body that must be a JSON object."""
+def parse_json_object(body: str | bytes | None) -> dict[str, Any]:
+    """Parse a request body that must be a UTF-8 encoded JSON object.
+
+    Invalid UTF-8 is rejected instead of being replaced with U+FFFD, so corrupted
+    text can never be persisted silently.
+    """
+    if isinstance(body, bytes):
+        try:
+            body = body.decode("utf-8")
+        except UnicodeDecodeError:
+            raise HttpError(
+                400, "INVALID_JSON", "El cuerpo de la petición no está codificado en UTF-8 válido."
+            ) from None
     if body is None or body.strip() == "":
         raise HttpError(400, "INVALID_JSON", "El cuerpo de la petición es obligatorio.")
     try:
         payload = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except json.JSONDecodeError:
         raise HttpError(
             400, "INVALID_JSON", "El cuerpo de la petición no es JSON válido."
         ) from None
@@ -227,8 +240,9 @@ def request_from_apigw_v2(event: Mapping[str, Any]) -> HttpRequest:
     http = event.get("requestContext", {}).get("http", {})
     body = event.get("body")
     if body is not None and event.get("isBase64Encoded"):
-        body = base64.b64decode(body).decode("utf-8", errors="replace")
-    headers = {str(k).lower(): str(v) for k, v in (event.get("headers") or {}).items()}
+        body = base64.b64decode(body)  # bytes: decoded strictly by parse_json_object
+    raw_headers = event.get("headers") or {}
+    headers = {str(name).lower(): str(value) for name, value in raw_headers.items()}
     return HttpRequest(
         method=str(http.get("method", "GET")).upper(),
         path=str(event.get("rawPath") or http.get("path") or "/"),
