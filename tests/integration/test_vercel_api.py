@@ -83,8 +83,12 @@ def test_query_params_filter_and_search(mongo_client):
     call("POST", "/api/tasks", {"title": "Pan integral", "completed": True})
     call("POST", "/api/tasks", {"title": "Leer ADR"})
 
-    titles = lambda target: [t["title"] for t in call("GET", target).body]  # noqa: E731
-    assert titles("/api/tasks?q=PAN") == ["Pan integral", "Comprar pan"]
+    # The three tasks may share the same millisecond (tie broken by random UUID), so this
+    # test checks filtering only; ordering is covered with a fixed clock in test_task_service.
+    def titles(target: str) -> list[str]:
+        return sorted(t["title"] for t in call("GET", target).body)
+
+    assert titles("/api/tasks?q=PAN") == ["Comprar pan", "Pan integral"]
     assert titles("/api/tasks?status=pending&q=pan") == ["Comprar pan"]
     assert titles("/api/tasks?status=completed") == ["Pan integral"]
     assert call("GET", "/api/tasks?status=archived").status_code == 400

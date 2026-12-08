@@ -25,6 +25,7 @@ omit = ["*/__init__.py"]
 [tool.coverage.report]
 show_missing = true
 skip_covered = false
+precision = 2
 exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
