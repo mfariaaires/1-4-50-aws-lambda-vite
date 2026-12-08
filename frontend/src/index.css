@@ -1,0 +1,47 @@
+@import 'tailwindcss';
+
+/* Paper & ink palette + editorial typography (fonts loaded in index.html). */
+@theme {
+  --color-paper: #f6f1e7;
+  --color-paper-light: #fbf8f2;
+  --color-paper-deep: #ebe3d3;
+  --color-ink: #23201c;
+  --color-ink-soft: #5c554b;
+  --color-ink-faint: #8e8678;
+  --color-rule: #d9cfbd;
+  --color-accent: #8a2f1f;
+
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-serif: 'Lora', Georgia, 'Times New Roman', serif;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-paper font-serif text-ink antialiased;
+    background-image: radial-gradient(
+      circle at 50% 0%,
+      var(--color-paper-light) 0%,
+      var(--color-paper) 60%
+    );
+    background-attachment: fixed;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--color-accent) 20%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
