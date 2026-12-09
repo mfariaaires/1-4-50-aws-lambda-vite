@@ -3,6 +3,10 @@ name = "todo-serverless"
 version = "1.0.0"
 description = "Todo List serverless: AWS Lambda + DynamoDB (and MongoDB adapter for Vercel)"
 requires-python = ">=3.12"
+dependencies = [
+    "boto3==1.44.20",
+    "pymongo==4.20.2",
+]
 
 # -----------------------------------------------------------------------------
 # pytest

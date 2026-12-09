@@ -405,7 +405,7 @@ Para el frontend apuntando a AWS, define `VITE_API_URL=<api_url>` en `frontend/.
 
 4. **Deploy** y comprobación: `https://<tu-proyecto>.vercel.app/api/health` debe responder `{"status": "ok", "storageBackend": "mongodb", ...}`.
 
-**URL pública:** _pendiente de publicar en la Fase 6_ <!-- VERCEL_PUBLIC_URL -->
+**URL pública:** https://1-4-50-aws-lambda-vite-three.vercel.app/
 
 ## 📚 Documentación adicional
 
